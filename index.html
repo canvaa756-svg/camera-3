@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>AR Scanner Pro - Deteksi Marker & Gambar</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Roboto', sans-serif;
+            overflow: hidden;
+            background: #000;
+        }
+
+        /* Loading screen yang lebih baik */
+        .loading-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #000;
+            z-index: 10000;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            gap: 20px;
+            color: white;
+            transition: opacity 0.5s ease;
+        }
+
+        .loading-spinner {
+            width: 60px;
+            height: 60px;
+            border: 4px solid #333;
+            border-top: 4px solid #4caf50;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .loading-text {
+            font-size: 1rem;
+            letter-spacing: 1px;
+        }
+
+        .loading-sub {
+            font-size: 0.8rem;
+            opacity: 0.7;
+        }
+
+        /* Kontrol panel */
+        .controls {
+            position: fixed;
+            bottom: 25px;
+            left: 0;
+            right: 0;
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+            z-index: 200;
+            padding: 10px;
+            background: rgba(0, 0, 0, 0.75);
+            backdrop-filter: blur(12px);
+            border-radius: 60px;
+            width: fit-content;
+            margin: 0 auto;
+            pointer-events: auto;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+
+        button {
+            padding: 12px 28px;
+            font-size: 1rem;
+            font-weight: 600;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            font-family: inherit;
+        }
+
+        button:active {
+            transform: scale(0.96);
+        }
+
+        #btnStart {
+            background: linear-gradient(135deg, #4caf50, #45a049);
+            color: white;
+            box-shadow: 0 4px 15px rgba(76, 175, 80, 0.3);
+        }
+
+        #btnStop {
+            background: linear-gradient(135deg, #f44336, #d32f2f);
+            color: white;
+            box-shadow: 0 4px 15px rgba(244, 67, 54, 0.3);
+        }
+
+        /* Status indikator dengan animasi */
+        .status {
+            position: fixed;
+            top: 15px;
+            left: 15px;
+            right: 15px;
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(8px);
+            color: #fff;
+            padding: 10px 16px;
+            border-radius: 30px;
+            font-family: monospace;
+            font-weight: bold;
+            font-size: 0.75rem;
+            z-index: 200;
+            text-align: center;
+            letter-spacing: 0.5px;
+            border-left: 3px solid #4caf50;
+            border-right: 3px solid #4caf50;
+            max-width: 280px;
+            margin: 0 auto;
+            pointer-events: none;
+        }
+
+        /* Info marker */
+        .marker-info {
+            position: fixed;
+            bottom: 100px;
+            left: 15px;
+            right: 15px;
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(8px);
+            padding: 12px 16px;
+            border-radius: 20px;
+            color: white;
+            font-size: 0.75rem;
+            z-index: 200;
+            pointer-events: none;
+            text-align: center;
+            border: 1px solid rgba(255,255,255,0.15);
+            max-width: 320px;
+            margin: 0 auto;
+        }
+
+        .marker-info h4 {
+            margin-bottom: 6px;
+            color: #ffaa00;
+            font-size: 0.85rem;
+        }
+
+        .marker-info p {
+            font-size: 0.7rem;
+            opacity: 0.85;
+            line-height: 1.4;
+        }
+
+        /* Tombol toggle info */
+        .info-toggle {
+            position: fixed;
+            top: 15px;
+            right: 15px;
+            background: rgba(0,0,0,0.6);
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 200;
+            cursor: pointer;
+            font-size: 1.2rem;
+            backdrop-filter: blur(4px);
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+
+        /* Responsive */
+        @media (max-width: 600px) {
+            button { padding: 10px 22px; font-size: 0.9rem; }
+            .status { font-size: 0.65rem; top: 12px; left: 12px; right: 12px; max-width: 240px; }
+            .marker-info { bottom: 95px; padding: 10px 14px; }
+        }
+    </style>
+    
+    <!-- A-Frame dan AR.js - versi stabil untuk image tracking -->
+    <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/ar.js@2.2.4/aframe/build/aframe-ar-nft.min.js"></script>
+</head>
+<body>
+
+    <div class="loading-screen" id="loadingScreen">
+        <div class="loading-spinner"></div>
+        <div class="loading-text">📷 MEMULAI KAMERA AR</div>
+        <div class="loading-sub">Siapkan marker Hiro untuk discan</div>
+    </div>
+
+    <div class="status" id="scanStatus">
+        ⚫ SCAN STOPPED
+    </div>
+
+    <div class="marker-info" id="markerInfo">
+        <h4>🎯 SCAN MARKER HIRO</h4>
+        <p>Cetak gambar marker Hiro (hitam-putih) atau tampilkan di layar lain<br>
+        Jarak ideal 15-30cm, cahaya cukup</p>
+    </div>
+
+    <div class="info-toggle" id="infoToggle" onclick="toggleInfo()">
+        ℹ️
+    </div>
+
+    <div class="controls">
+        <button id="btnStart">▶ START SCAN</button>
+        <button id="btnStop">⏹ STOP SCAN</button>
+    </div>
+
+    <!-- A-Frame Scene dengan Marker Hiro (preset) -->
+    <a-scene id="arScene"
+        vr-mode-ui="enabled: false"
+        embedded
+        arjs="sourceType: webcam; 
+              debugUIEnabled: false; 
+              detectionMode: mono_and_matrix;
+              matrixCodeType: 3x3;
+              cameraParametersUrl: false;"
+        renderer="antialias: true; alpha: false"
+        device-orientation-permission-ui="enabled: false">
+        
+        <!-- Kamera -->
+        <a-entity camera="active: true" position="0 0 0" look-controls="enabled: false"></a-entity>
+        
+        <!-- Marker Hiro Standard dengan objek 3D yang menarik -->
+        <a-marker id="hiroMarker" preset="hiro" emitevents="true">
+            
+            <!-- Objek utama: kubus bercahaya dengan animasi -->
+            <a-box position="0 0.25 0" 
+                   width="0.6" 
+                   height="0.6" 
+                   depth="0.6" 
+                   color="#FF3366"
+                   material="metalness: 0.8; roughness: 0.2; emissive: #FF3366; emissiveIntensity: 0.3">
+                <a-animation attribute="rotation" to="0 360 0" dur="4000" easing="linear" repeat="indefinite"></a-animation>
+                <a-animation attribute="scale" to="1.1 1.1 1.1" dur="1500" direction="alternate" repeat="indefinite" easing="ease-in-out"></a-animation>
+            </a-box>
+            
+            <!-- Lingkaran berputar di sekitar objek -->
+            <a-torus radius="0.45" radius-tubing="0.03" color="#00FFCC" 
+                     rotation="90 0 0" position="0 0.25 0" material="transparent: true; opacity: 0.8">
+                <a-animation attribute="rotation" to="360 0 0" dur="3000" easing="linear" repeat="indefinite"></a-animation>
+            </a-torus>
+            
+            <!-- Teks info -->
+            <a-text value="HIRO DETECTED!" 
+                    align="center" 
+                    color="#FFFFFF" 
+                    position="0 0.7 0" 
+                    scale="0.5 0.5 0.5"
+                    material="transparent: true; opacity: 0.9"
+                    background="true"
+                    background-color="#000000"
+                    background-opacity="0.6"></a-text>
+                    
+            <!-- Partikel efek (optional) -->
+            <a-sphere radius="0.05" color="#FFCC00" position="-0.3 0.65 -0.3">
+                <a-animation attribute="position" to="-0.3 0.9 -0.3" dur="1000" direction="alternate" repeat="indefinite"></a-animation>
+            </a-sphere>
+            <a-sphere radius="0.05" color="#00CCFF" position="0.3 0.65 0.3">
+                <a-animation attribute="position" to="0.3 0.9 0.3" dur="1200" direction="alternate" repeat="indefinite"></a-animation>
+            </a-sphere>
+        </a-marker>
+    </a-scene>
+
+    <script>
+        // ============================================
+        // OPTIMASI KAMERA UNTUK SCANNING YANG BAIK
+        // ============================================
+        
+        let videoElement = null;
+        let currentStream = null;
+        let scanActive = false;
+        let retryCount = 0;
+        const maxRetries = 3;
+        
+        const statusDiv = document.getElementById('scanStatus');
+        const loadingScreen = document.getElementById('loadingScreen');
+        const sceneEl = document.getElementById('arScene');
+        
+        // Fungsi untuk mencari elemen video AR.js
+        function findVideoElement() {
+            // Cari semua video di document
+            const videos = document.querySelectorAll('video');
+            for (let vid of videos) {
+                // Video AR.js biasanya memiliki atribut autoplay atau lebar/tinggi tertentu
+                if (vid.style.display !== 'none' && (vid.srcObject || vid.src)) {
+                    return vid;
+                }
+            }
+            // Cari di dalam scene
+            const sceneVideos = sceneEl ? sceneEl.querySelectorAll('video') : [];
+            for (let vid of sceneVideos) {
+                if (vid.srcObject || vid.src) {
+                    return vid;
+                }
+            }
+            return null;
+        }
+        
+        // Fungsi untuk mendapatkan kamera terbaik (prioritas kamera belakang dengan resolusi optimal)
+        async function getBestCamera() {
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            const videoDevices = devices.filter(device => device.kind === 'videoinput');
+            
+            console.log("Ditemukan kamera:", videoDevices.length);
+            
+            // Cari kamera belakang (environment)
+            let backCamera = null;
+            for (let device of videoDevices) {
+                const label = device.label.toLowerCase();
+                if (label.includes('back') || label.includes('rear') || label.includes('belakang') || 
+                    label.includes('environment') || label.includes('camera2')) {
+                    backCamera = device;
+                    break;
+                }
+            }
+            
+            // Jika tidak ada label, ambil kamera pertama (biasanya belakang di Android)
+            const targetDevice = backCamera || videoDevices[0];
+            
+            // Resolusi optimal untuk deteksi marker (1280x720 sudah cukup)
+            const constraints = {
+                video: {
+                    deviceId: targetDevice ? { exact: targetDevice.deviceId } : undefined,
+                    width: { ideal: 1280, min: 640 },
+                    height: { ideal: 720, min: 480 },
+                    facingMode: targetDevice ? undefined : { ideal: "environment" }
+                }
+            };
+            
+            return { constraints, device: targetDevice };
+        }
+        
+        // Hentikan scanning dengan benar
+        async function stopScan() {
+            if (!scanActive && currentStream === null) {
+                statusDiv.innerHTML = '⚫ SCAN STOPPED';
+                statusDiv.style.borderLeftColor = '#888';
+                return;
+            }
+            
+            try {
+                // Hentikan stream video
+                if (currentStream) {
+                    currentStream.getTracks().forEach(track => {
+                        if (track.readyState === 'live') {
+                            track.stop();
+                        }
+                    });
+                    currentStream = null;
+                }
+                
+                videoElement = findVideoElement();
+                if (videoElement && videoElement.srcObject) {
+                    const stream = videoElement.srcObject;
+                    if (stream && stream.getTracks) {
+                        stream.getTracks().forEach(track => track.stop());
+                    }
+                    videoElement.srcObject = null;
+                }
+                
+                scanActive = false;
+                statusDiv.innerHTML = '⚫ SCAN STOPPED';
+                statusDiv.style.color = '#ff8888';
+                statusDiv.style.borderLeftColor = '#f44336';
+                console.log("Scan berhenti");
+            } catch (err) {
+                console.error("Error stop scan:", err);
+            }
+        }
+        
+        // Mulai scanning dengan optimasi kamera
+        async function startScan() {
+            if (scanActive) {
+                statusDiv.innerHTML = '🟢 SCAN AKTIF - Arahkan ke MARKER HIRO';
+                statusDiv.style.color = '#aaffaa';
+                return;
+            }
+            
+            statusDiv.innerHTML = '🟡 MENGATUR KAMERA...';
+            statusDiv.style.color = '#ffff00';
+            
+            try {
+                // Dapatkan video element
+                videoElement = findVideoElement();
+                if (!videoElement) {
+                    // Tunggu AR.js membuat video element
+                    for (let i = 0; i < 15; i++) {
+                        await new Promise(r => setTimeout(r, 200));
+                        videoElement = findVideoElement();
+                        if (videoElement) break;
+                    }
+                }
+                
+                if (!videoElement) {
+                    throw new Error("Tidak dapat menemukan elemen video AR");
+                }
+                
+                // Matikan stream lama
+                if (videoElement.srcObject) {
+                    const oldStream = videoElement.srcObject;
+                    if (oldStream && oldStream.getTracks) {
+                        oldStream.getTracks().forEach(track => track.stop());
+                    }
+                    videoElement.srcObject = null;
+                }
+                
+                // Dapatkan kamera terbaik
+                const { constraints } = await getBestCamera();
+                console.log("Menggunakan constraints:", constraints);
+                
+                // Minta akses kamera
+                const stream = await navigator.mediaDevices.getUserMedia(constraints);
+                currentStream = stream;
+                
+                // Set ke video element
+                videoElement.srcObject = stream;
+                videoElement.setAttribute('autoplay', '');
+                videoElement.setAttribute('playsinline', '');
+                
+                // Tunggu video siap
+                await new Promise((resolve, reject) => {
+                    videoElement.onloadedmetadata = () => {
+                        videoElement.play().then(resolve).catch(reject);
+                    };
+                    setTimeout(() => reject(new Error("Timeout video load")), 5000);
+                });
+                
+                scanActive = true;
+                statusDiv.innerHTML = '🟢 SCAN AKTIF - Arahkan ke MARKER HIRO';
+                statusDiv.style.color = '#aaffaa';
+                statusDiv.style.borderLeftColor = '#4caf50';
+                
+                // Sembunyikan loading jika masih ada
+                if (loadingScreen && loadingScreen.style.display !== 'none') {
+                    loadingScreen.style.opacity = '0';
+                    setTimeout(() => {
+                        loadingScreen.style.display = 'none';
+                    }, 500);
+                }
+                
+                console.log("Kamera berhasil diaktifkan dengan optimasi");
+                
+            } catch (err) {
+                console.error("Error start scan:", err);
+                statusDiv.innerHTML = '⚠️ GAGAL AKSES KAMERA: ' + (err.message || 'Izin ditolak');
+                statusDiv.style.color = '#ff8888';
+                scanActive = false;
+                
+                // Retry jika gagal
+                if (retryCount < maxRetries) {
+                    retryCount++;
+                    statusDiv.innerHTML = `🔄 Mencoba ulang (${retryCount}/${maxRetries})...`;
+                    await new Promise(r => setTimeout(r, 1000));
+                    return startScan();
+                }
+            }
+        }
+        
+        // Fungsi toggle info
+        window.toggleInfo = function() {
+            const info = document.getElementById('markerInfo');
+            if (info.style.opacity === '0' || info.style.display === 'none') {
+                info.style.opacity = '1';
+                info.style.display = 'block';
+            } else {
+                info.style.opacity = '0';
+                setTimeout(() => {
+                    if (info.style.opacity === '0') info.style.display = 'none';
+                }, 300);
+            }
+        };
+        
+        // Event listener tombol
+        document.getElementById('btnStart').addEventListener('click', () => {
+            startScan().catch(e => {
+                console.error(e);
+                statusDiv.innerHTML = '❌ Error: ' + (e.message || 'Gagal start');
+            });
+        });
+        
+        document.getElementById('btnStop').addEventListener('click', () => {
+            stopScan();
+        });
+        
+        // Mencegah auto-start dari AR.js
+        async function preventAutoStart() {
+            await new Promise(r => setTimeout(r, 800));
+            let vid = findVideoElement();
+            if (vid && vid.srcObject) {
+                const autoStream = vid.srcObject;
+                if (autoStream && autoStream.getTracks) {
+                    autoStream.getTracks().forEach(t => t.stop());
+                }
+                vid.srcObject = null;
+            }
+            scanActive = false;
+            statusDiv.innerHTML = '⚫ SCAN STOPPED';
+            
+            // Loading hilang setelah siap
+            if (loadingScreen) {
+                loadingScreen.style.opacity = '0';
+                setTimeout(() => {
+                    loadingScreen.style.display = 'none';
+                }, 1000);
+            }
+        }
+        
+        // Event untuk marker detection (feedback visual)
+        const marker = document.getElementById('hiroMarker');
+        if (marker) {
+            marker.addEventListener('markerFound', () => {
+                if (scanActive) {
+                    console.log("✅ MARKER HIRO TERDETEKSI!");
+                    statusDiv.style.background = 'rgba(0,0,0,0.9)';
+                    statusDiv.style.borderLeftColor = '#ffaa00';
+                    statusDiv.innerHTML = '✅ MARKER DETECTED! - Objek 3D muncul';
+                }
+            });
+            
+            marker.addEventListener('markerLost', () => {
+                if (scanActive) {
+                    console.log("❌ Marker hilang");
+                    statusDiv.style.background = 'rgba(0,0,0,0.8)';
+                    statusDiv.style.borderLeftColor = '#4caf50';
+                    statusDiv.innerHTML = '🟢 SCAN AKTIF - Arahkan ke MARKER HIRO';
+                }
+            });
+        }
+        
+        // Bersihkan resource saat halaman ditutup
+        window.addEventListener('beforeunload', () => {
+            if (currentStream) {
+                currentStream.getTracks().forEach(track => track.stop());
+            }
+            const vid = findVideoElement();
+            if (vid && vid.srcObject) {
+                const stream = vid.srcObject;
+                if (stream && stream.getTracks) stream.getTracks().forEach(t => t.stop());
+                vid.srcObject = null;
+            }
+        });
+        
+        // Inisialisasi - matikan auto start AR.js
+        window.addEventListener('load', () => {
+            preventAutoStart();
+            
+            // Cek dukungan kamera
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                statusDiv.innerHTML = '❌ Browser tidak support kamera';
+                statusDiv.style.color = '#ff5555';
+            }
+        });
+        
+        // Tambahan: handle resize untuk performance
+        let resizeTimeout;
+        window.addEventListener('resize', () => {
+            if (resizeTimeout) clearTimeout(resizeTimeout);
+            resizeTimeout = setTimeout(() => {
+                // Trigger re-render scene
+                if (sceneEl && sceneEl.renderer) {
+                    sceneEl.renderer.setSize(window.innerWidth, window.innerHeight);
+                }
+            }, 250);
+        });
+    </script>
+</body>
+</html>
